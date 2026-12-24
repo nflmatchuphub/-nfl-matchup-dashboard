@@ -1,0 +1,70 @@
+name: Install NFL dashboard V26 from uploaded package
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/install-dashboard-v26.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Verify and extract approved V26 package
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "e5a30f7a7d9983c43db92b52eab3ac61196c60a84ef67e79b729aea0eea3e2db  NFL_Dashboard_V26_GitHub_Pages.zip" | sha256sum -c -
+          unzip -t NFL_Dashboard_V26_GitHub_Pages.zip
+          mkdir -p .github/workflows data
+          unzip -p NFL_Dashboard_V26_GitHub_Pages.zip index.html > index.html.tmp
+          unzip -p NFL_Dashboard_V26_GitHub_Pages.zip .github/workflows/update-nfl-stats.yml > .github/workflows/update-nfl-stats.yml.tmp
+          grep -q 'V26 Reliable Stats' index.html.tmp
+          grep -q 'Update 2026 NFL player statistics' .github/workflows/update-nfl-stats.yml.tmp
+          mv index.html.tmp index.html
+          mv .github/workflows/update-nfl-stats.yml.tmp .github/workflows/update-nfl-stats.yml
+      - name: Seed hosted 2026 player stats
+        shell: bash
+        run: |
+          set -euo pipefail
+          if curl --fail --location --retry 2 --retry-delay 5 --connect-timeout 25 --max-time 180 -H 'User-Agent: NFL-Matchup-Dashboard/1.0' -o /tmp/stats_2026.csv 'https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_2026.csv'; then
+            if python3 - <<'PYCODE'
+          import csv,os
+          p='/tmp/stats_2026.csv'
+          assert os.path.getsize(p)>100_000, 'Player file unexpectedly small'
+          with open(p,encoding='utf-8-sig',newline='') as f:
+              reader=csv.DictReader(f)
+              required={'season','week','position','opponent_team','passing_yards','rushing_yards','receiving_yards','targets','receptions'}
+              assert required.issubset(reader.fieldnames or []), 'Player file missing necessary columns'
+              count=sum(1 for r in reader if r.get('season')=='2026')
+              assert count>=200, 'Not enough player games'
+              print('Validated 2026 player-game records:',count)
+          PYCODE
+            then
+              mv /tmp/stats_2026.csv data/stats_player_week_2026.csv
+            else
+              echo "Stats download failed validation; scheduled refresh will retry."
+            fi
+          else
+            echo "Stats download unavailable; scheduled refresh will retry."
+          fi
+      - name: Commit V26 dashboard and player stats
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html .github/workflows/update-nfl-stats.yml
+          if [ -f data/stats_player_week_2026.csv ]; then git add data/stats_player_week_2026.csv; fi
+          if ! git diff --cached --quiet; then
+            git commit -m 'Deploy V26 dashboard and automated 2026 player statistics'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo "V26 files already deployed."
+          fi
