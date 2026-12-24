@@ -1,0 +1,60 @@
+name: Update 2026 NFL player statistics
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - '.github/workflows/update-nfl-stats.yml'
+  schedule:
+    - cron: '30 12 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: nfl-player-stats-update
+  cancel-in-progress: false
+jobs:
+  update-player-csv:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dashboard repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Download official nflverse player stats
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          curl --fail --location --retry 4 --retry-delay 10 --connect-timeout 30 --max-time 240 \
+            -H 'User-Agent: NFL-Matchup-Dashboard/1.0' \
+            -o data/stats_player_week_2026.csv.new \
+            'https://github.com/nflverse/nflverse-data/releases/download/stats_player/stats_player_week_2026.csv'
+          python3 - <<'PYCODE'
+          import csv, os
+          path='data/stats_player_week_2026.csv.new'
+          if os.path.getsize(path)<100_000: raise SystemExit('Unexpectedly small player CSV; refusing to replace the existing data')
+          with open(path, encoding='utf-8-sig', newline='') as f:
+              reader=csv.DictReader(f)
+              required={'season','week','position','opponent_team','passing_yards','rushing_yards','receiving_yards','targets','receptions'}
+              missing=required-set(reader.fieldnames or [])
+              if missing: raise SystemExit('Missing columns: '+str(sorted(missing)))
+              count=sum(1 for r in reader if r.get('season')=='2026')
+              if count < 200: raise SystemExit('Too few 2026 records: '+str(count))
+              print('Validated',count,'2026 NFL player-game records')
+          os.replace(path,'data/stats_player_week_2026.csv')
+          PYCODE
+      - name: Commit refreshed player feed if changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/stats_player_week_2026.csv
+          if ! git diff --cached --quiet; then
+            git commit -m 'Refresh nflverse 2026 weekly player stats'
+            git pull --rebase origin main
+            git push origin HEAD:main
+          else
+            echo 'CSV unchanged; nothing to commit'
+          fi
