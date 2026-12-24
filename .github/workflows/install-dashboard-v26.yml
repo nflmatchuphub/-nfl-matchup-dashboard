@@ -19,8 +19,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin 8886667f2c02
-          git show 8886667f2c02:NFL_Dashboard_V26_GitHub_Pages.zip > NFL_Dashboard_V26_GitHub_Pages.zip
+          git fetch --no-tags --depth=1 origin 8886667f2c02a58739a24e582226eda0c3375d39
+          git show 8886667f2c02a58739a24e582226eda0c3375d39:NFL_Dashboard_V26_GitHub_Pages.zip > NFL_Dashboard_V26_GitHub_Pages.zip
           echo "e5a30f7a7d9983c43db92b52eab3ac61196c60a84ef67e79b729aea0eea3e2db  NFL_Dashboard_V26_GitHub_Pages.zip" | sha256sum -c -
           unzip -t NFL_Dashboard_V26_GitHub_Pages.zip
           mkdir -p .github/workflows data
